@@ -1,139 +1,217 @@
-# ============================================================
-# Лабораторная 2.3 — МЕТОД РЕКУРСИВНОГО СПУСКА
-# Вход:  example.txt
-# Матрица: 3laba_tablica_dla_progi.xlsx / Лист1  (B2:L12)
-# ============================================================
-import re
-import openpyxl
+# ========= ЛР №2: Рекурсивный спуск + постфиксная запись =========
+# Вариант 2: MAX=0 if(X.GT.MAX) MAX=X TYPE*, MAX
 
-# ---------- 1. Матрица предшествования ИЗ EXCEL ----------
-wb = openpyxl.load_workbook("3laba_tablica_dla_progi.xlsx", data_only=True)
-ws = wb["Лист1"]
+t = None            # тип текущей лексемы
+pos = -1            # указатель на текущую лексему
+tokens = []         # (код, значение, текст)
+BP = False
+postfix = []            # список строк постфиксной записи (по операторам)
+source_lines = []       # список строк исходного кода (по операторам)
+current_operator = []   # постфиксная запись текущего оператора
 
-col_names = [ws.cell(row=1, column=c).value for c in range(2, 13)]  # B..L
-row_names = [ws.cell(row=r, column=1).value for r in range(2, 13)]  # 2..12
+CODES = {
+    'if': 1, 'TYPE': 2, '.GT.': 3, '=': 4,
+    '(': 5, ')': 6, '*': 7, ',': 8,
+    'ид': 9, 'конст': 10, '+': 11, '-': 12, 'div': 13
+}
 
-PREC = {}
-for i, rn in enumerate(row_names):
-    PREC[rn] = {}
-    for j, cn in enumerate(col_names):
-        v = ws.cell(row=i + 2, column=j + 2).value
-        PREC[rn][cn] = str(v).strip() if v is not None else None
+# ---------- Лексический анализатор ----------
+def lexer(src):
+    lexemes = []
+    sym_table = {'MAX': "<ident{0}>", 'X': "<ident{1}>"}
+    i = 0
+    while i < len(src):
+        if src[i].isspace():
+            i += 1
+            continue
+        if src[i:i+4] == '.GT.':
+            lexemes.append((3, '.GT.', '.GT.')); i += 4; continue
+        if src[i].isalpha():
+            start = i
+            while i < len(src) and src[i].isalnum():
+                i += 1
+            w = src[start:i]
+            if w in CODES:
+                lexemes.append((CODES[w], w, w))
+            else:
+                if w not in sym_table:
+                    sym_table[w] = len(sym_table) + 1
+                lexemes.append((9, sym_table[w], w))
+            continue
+        if src[i].isdigit():
+            start = i
+            while i < len(src) and src[i].isdigit():
+                i += 1
+            #lexemes.append((10, int(src[start:i]), src[start:i]))
+            lexemes.append((10, "<const{0}>", src[start:i]))
+            #lexemes.append((10, int(src[start:i]), "<const{0}>"))
+            continue
+        if src[i] in CODES:
+            lexemes.append((CODES[src[i]], src[i], src[i]))
+        i += 1
+    return lexemes
 
-def prec(a, b):
-    return PREC.get(a, {}).get(b)
+def next_token():
+    global t, pos
+    pos += 1
+    t = tokens[pos][0] if pos < len(tokens) else None
 
-# ---------- 2. Лексер ----------
-TOKEN_RE = [
-    ('newline', r'\n'),
-    ('ид',      r'[A-Za-z_][A-Za-z0-9_]*'),
-    ('конст',   r'\d+'),
-    ('type',    r'\bTYPE\b'),
-    ('if',      r'\bif\b'),
-    ('=',       r'='),
-    ('(',       r'\('),
-    (')',       r'\)'),
-    ('.',       r'\.'),
-    (',',       r','),
-    ('*',       r'\*'),
-]
+def add(item):
+    current_operator.append(str(item))
 
-def lex(text):
-    tokens, pos = [], 0
-    while pos < len(text):
-        m = re.match(r'[ \t\r]+', text[pos:])
-        if m:
-            pos += m.end(); continue
-        for name, pat in TOKEN_RE:
-            m = re.match(pat, text[pos:])
-            if m:
-                val = m.group(0)
-                if name == 'ид' and val == 'TYPE': name = 'type'
-                if name == 'ид' and val == 'if':   name = 'if'
-                tokens.append((name, val))
-                pos += m.end(); break
-        else:
-            raise SyntaxError(f"Неизвестный символ {text[pos]!r}")
-    tokens.append(('$', '$'))
-    return tokens
+def finish_operator(start_pos):
+    """Вызывается ТОЛЬКО из program() — на верхнем уровне."""
+    if current_operator:
+        postfix.append(" ".join(current_operator))
+        current_operator.clear()
+    source_lines.append(" ".join(tk[2] for tk in tokens[start_pos:pos]))
 
-# ---------- 3. Рекурсивный спуск ----------
-class Parser:
-    def __init__(self, tokens):
-        self.t = tokens
-        self.i = 0
+# ---------- Процедуры рекурсивного спуска ----------
+def program():
+    global BP
+    start = pos
+    if not operator():
+        print("✗ Синтаксическая ошибка в начале программы.")
+        return False
+    finish_operator(start)
+    while t is not None:
+        start = pos
+        if not operator():
+            print(f"✗ Синтаксическая ошибка в позиции {pos}.")
+            return False
+        finish_operator(start)
+    print("✓ Разбор успешно завершён.")
+    return True
 
-    def cur(self):
-        return self.t[self.i]
+def operator():
+    global BP
+    BP = False
+    if t == 9:   assignment()
+    elif t == 1: conditional()
+    elif t == 2: output()
+    return BP
 
-    def eat(self, kind):
-        tok = self.cur()
-        if tok[0] != kind:
-            raise SyntaxError(f"Ожидался {kind}, получен {tok}")
-        self.i += 1
-        return tok
+def assignment():
+    global BP
+    BP = False
+    if t == 9:
+        add(tokens[pos][1])          # ид левой части
+        next_token()
+        if t == 4:                   # =
+            next_token()
+            if arithmetic_expr():
+                add('=')
+                BP = True
+    return BP
 
-    # S → if ( E ) S | type * , ид newline | ид = E newline
-    def S(self):
-        tok = self.cur()
-        if tok[0] == 'if':
-            self.eat('if'); self.eat('(')
-            self.E()
-            self.eat(')')
-            self.S()                     # вложенный S сам съест newline
-            print("  S → if ( E ) S")
-        elif tok[0] == 'type':
-            self.eat('type'); self.eat('*'); self.eat(',')
-            name = self.eat('ид')[1]
-            self.eat('newline')
-            print(f"  S → type * , {name} newline")
-        elif tok[0] == 'ид':
-            name = self.eat('ид')[1]
-            self.eat('=')
-            self.E()
-            self.eat('newline')
-            print(f"  S → {name} = E newline")
-        else:
-            raise SyntaxError(f"Неожиданный токен в S: {tok}")
+def conditional():
+    global BP
+    BP = False
+    if t == 1:                       # if
+        next_token()
+        if t == 5:                   # (
+            next_token()
+            if logical_expr() and t == 6:   # )
+                next_token()
+                if operator():       # тело if (строку НЕ завершаем!)
+                    add('if')
+                    BP = True
+    return BP
 
-    # E → операнд { ('.'|'*'|',') операнд }   (проверка оператора — ПО ТАБЛИЦЕ)
-    def E(self):
-        self.operand()
-        while self.cur()[0] in ('.', '*', ','):
-            op = self.cur()
-            if prec('ид', op[0]) != '<':
-                break
-            self.i += 1
-            self.operand()
-            print(f"  E → E {op[1]} операнд")
+def logical_expr():
+    global BP
+    BP = False
+    if arithmetic_expr() and t == 3:  # .GT.
+        next_token()
+        if arithmetic_expr():
+            add('.GT.')
+            BP = True
+    return BP
 
-    def operand(self):
-        tok = self.cur()
-        if tok[0] == 'ид':
-            self.eat('ид')
-        elif tok[0] == 'конст':
-            self.eat('конст')
-        elif tok[0] == '(':
-            self.eat('('); self.E(); self.eat(')')
-        else:
-            raise SyntaxError(f"Ожидался операнд, получен {tok}")
+def arithmetic_expr():
+    global BP
+    BP = False
+    if term():
+        BP = True
+        while t in (11, 12) and BP:   # + -
+            op = tokens[pos][1]
+            next_token()
+            if term(): add(op)
+            else: BP = False
+    return BP
 
-# ---------- 4. Чтение example.txt и запуск ----------
-if __name__ == '__main__':
-    with open("example.txt", "r", encoding="utf-8") as f:
-        src = f.read()
+def term():
+    global BP
+    BP = False
+    if value():
+        BP = True
+        while t in (7, 13) and BP:    # * div
+            op = tokens[pos][1]
+            next_token()
+            if value(): add(op)
+            else: BP = False
+    return BP
 
-    print("Исходный текст (example.txt):")
-    print(src)
+def value():
+    global BP
+    BP = False
+    if t in (9, 10):
+        add(tokens[pos][1])
+        next_token()
+        BP = True
+    elif t == 5:                      # (
+        next_token()
+        if arithmetic_expr() and t == 6:
+            next_token()
+            BP = True
+    return BP
 
-    toks = lex(src)
-    print("Токены:")
-    for t in toks:
-        print("  ", t)
-    print()
+def output():
+    """<вывод> -> TYPE * , <список переменных>
+       постфикс: TYPE * <ид1> , {<ид_k> ,}  — запятая как бинарная операция"""
+    global BP
+    BP = False
+    if t == 2:                        # TYPE
+        add('TYPE')
+        next_token()
+        if t == 7:                    # *  — 1-й параметр (куда выводить)
+            add('*')
+            next_token()
+            if t == 8:                # ,
+                next_token()
+                if t == 9:
+                    add(tokens[pos][1])   # 2-й параметр (что выводить)
+                    add(',')              # разделитель — после операндов
+                    next_token()
+                    BP = True
+                    while t == 8 and BP:  # {, ид}
+                        next_token()
+                        if t == 9:
+                            add(tokens[pos][1]); add(',')
+                            next_token()
+                        else:
+                            BP = False
+    return BP
 
-    p = Parser(toks)
-    while p.cur()[0] != '$':
-        p.S()
+# ---------- Запуск ----------
+if __name__ == "__main__":
+    src = "MAX=0 if(X.GT.MAX) MAX=X TYPE*, MAX"
+    print(f"Исходная программа: {src}\n")
 
-    print("\nРазбор завершён успешно.")
+    tokens = lexer(src)
+    print("Поток лексем (код:значение):")
+    for c, v, txt in tokens:
+        print(f"[{c}:{v}]", end=" ")
+    print("\n")
+
+    pos = -1
+    next_token()
+    ok = program()
+
+    print("\nИсходный код по операторам:")
+    for line in source_lines:
+        print(" ", line)
+
+    print("\nПостфиксная запись:")
+    for line in postfix:
+        print(" ", line)

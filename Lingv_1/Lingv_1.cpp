@@ -436,39 +436,62 @@ int pop_num(std::string& source)
 }
 class expression {
 public:
-    expression(expression* parent, std::string name)
+    expression(expression* parent, int name)
     {
         this->parent = parent;
         count = -1;
+        this->name = (name*(-1)) - 1;
     }
-    expression() : expression(nullptr, "PROGRAM")
+    expression() : expression(nullptr, 1)
     {
         
     }
-    expression& append(int lecsem)
+    expression* append(int lecsem)
     {
         stack.push_back(lecsem);
-        return *this;
+        return this;
     }
-    expression& add(int lecsem)
+    expression* add(int lecsem)
     {
-        child.push_back(new expression (this, ""));
+        child.push_back(new expression (this, count));
         stack.push_back(count);
         count--;
 
 
-        return *child[child.size()-1];
+        return child[child.size()-1];
     }
-    expression& close(int lecsem = 0)
+    expression* close(int lecsem = 0)
     {
-        return *parent;
+        return parent;
     }
     int end()
     {
         return stack[stack.size() - 1];
     }
+    std::string get_tail(int id, bool node)
+    {
+        std::string tail = "";
+        if (id = child.size() - 1)
+        {
+            tail = tail + "  ";
+        }
+        else {
+            tail = tail + "| ";
+
+        }
+        if (name >= 0)
+        {
+            parent->get_tail(name);
+        }
+        return ;
+    }
+    int print()
+    {
+        ;
+    }
 private:
-    std::string name;
+    //std::string name;
+    int name;
     std::vector<int> stack;
     std::vector<expression*> child;
     expression* parent;
@@ -483,7 +506,7 @@ void replaceAll(std::string& str, const std::string& from, const std::string& to
         start_pos += to.length();
     }
 }
-int recursion(char TABLE[16][16], std::string& result_code, expression& current, int prev_lecsem, int deep, AlphavitLecsem result_alp)
+int recursion(char TABLE[16][16], std::string& result_code, expression* current, int prev_lecsem, int deep, AlphavitLecsem result_alp)
 {
     int lecsem = get_num(result_code);
 
@@ -494,10 +517,10 @@ int recursion(char TABLE[16][16], std::string& result_code, expression& current,
             pop_num(result_code);
             if ((lecsem == 0) || (lecsem == 1))
                 pop_num(result_code);
-            current = current.add(lecsem);
+            auto next = current->add(lecsem);
             /*if (lecsem <= 13)
                 std::cout << std::string("  ", deep + 1) << result_alp[lecsem].first << std::endl;*/
-            recursion(TABLE, result_code, current, lecsem, deep + 1, result_alp);
+            recursion(TABLE, result_code, next, lecsem, deep + 1, result_alp);
             continue;
 
         }
@@ -506,13 +529,13 @@ int recursion(char TABLE[16][16], std::string& result_code, expression& current,
             pop_num(result_code);
             if ((lecsem == 0) || (lecsem == 1))
                 pop_num(result_code);
-            current = current.append(lecsem);
+            current->append(lecsem);
             /*if (lecsem <= 13)
                 std::cout << std::string("  ", deep) << result_alp[lecsem].first << std::endl;*/
         }
         if (TABLE[prev_lecsem][lecsem] == '>')
         {
-            current = current.close();
+            current->close();
             return prev_lecsem;
         }
         prev_lecsem = lecsem;
@@ -540,7 +563,7 @@ void task3(std::string result_code,
         /* 14*/ {' ', '<', '*', ' ', '*', '<', ' ', '*', ' ', '*', ' ', '<', ' ', ' ', '='}  // \n
     };
     replaceAll(result_code, "\n", "14 ");
-    expression start;
+    expression* start = new expression();
     AlphavitLecsem alph(result_alp);
 
     recursion(TABLE, result_code, start, 14, 0, alph);
