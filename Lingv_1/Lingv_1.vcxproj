@@ -140,6 +140,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Lingv_1.cpp" />
+    <ClCompile Include="MultiColorLine.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="MultiColorLine.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

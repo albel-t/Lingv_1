@@ -6,6 +6,10 @@
 #include <sstream>
 #include <stack>
 #include <cctype>
+#include <set>
+
+#include "MultiColorLine.h"
+
 
 bool exist(char from, std::string to)
 {
@@ -29,6 +33,8 @@ enum lettertype
     syntaxis,
     numbers,
     newstring,
+    _const_,
+    _ident_,
     none_letter
 };
 
@@ -107,8 +113,8 @@ void task1(std::string* result_code, std::map<std::string, std::pair<int, int>>*
     std::map<std::string, std::pair<int, int>> alphavit;
     int count = 0;
 
-    add(count, alphavit, "<const>", none_letter, "");
-    add(count, alphavit, "<ident>", none_letter, "");
+    add(count, alphavit, "<const>", _const_, "");
+    add(count, alphavit, "<ident>", _ident_, "");
 
     lettertype current_l = none_letter;
 
@@ -178,10 +184,10 @@ void task1(std::string* result_code, std::map<std::string, std::pair<int, int>>*
     }
 
     for (const auto& kv : alphavit) {
-        std::cout << kv.first << "  : " << kv.second.first << "\n";
+        cout << kv.first * mcl::cmd_color(15, 0) << "\t : " << kv.first * mcl::cmd_color(10, 0) << mcl::endl;
     }
 
-    std::cout << code;
+    std::cout << "\n" << code;
     *result_code = code;
     *result_alp = alphavit;
     file.close();
@@ -436,13 +442,15 @@ int pop_num(std::string& source)
 }
 class expression {
 public:
+    inline static bool start = true;
     expression(expression* parent, int name)
     {
         this->parent = parent;
         count = -1;
-        this->name = (name*(-1)) - 1;
+        //this->name = (name*(-1)) - 1;
+        this->name = name;
     }
-    expression() : expression(nullptr, 1)
+    expression() : expression(nullptr, -1)
     {
         
     }
@@ -453,7 +461,11 @@ public:
     }
     expression* add(int lecsem)
     {
-        child.push_back(new expression (this, count));
+        //append(lecsem);
+        //expression* tmp = new expression(this, count);
+        expression* tmp = new expression(this, stack.size());
+        tmp->append(lecsem);
+        child.push_back(tmp);
         stack.push_back(count);
         count--;
 
@@ -471,30 +483,88 @@ public:
     std::string get_tail(int id, bool node)
     {
         std::string tail = "";
-        if (id = child.size() - 1)
+
+        if (id < 0)
         {
-            tail = tail + "  ";
+            int newid = (id * (-1)) - 1;
+        }
+        if((id != 255))
+        //if (id == child.size() - 1)
+        if ((id == stack.size() - 1))
+        {
+            if (!node)
+            {
+                tail = tail + "  ";
+            }
+            else
+            {
+                tail = tail + "|_";
+            }
         }
         else {
-            tail = tail + "| ";
+            tail = tail + "|";
+            if (!node)
+            {
+                tail = tail + " ";
+            }
+            else
+            {
+                tail = tail + "_";
+            }
 
         }
         if (name >= 0)
         {
-            parent->get_tail(name);
+            tail = parent->get_tail(name, false) + tail;
         }
-        return ;
+        return tail;
     }
-    int print()
+
+    bool print(AlphavitLecsem* alph)
     {
-        ;
+        bool tmp = false;
+        if (start)
+        {
+            tmp = true;
+            std::cout << "\nPROGRAM" << std::endl;
+            start = false;
+        }
+
+        bool step = false;
+        for (int i = 0; i < stack.size(); i++)
+        {
+            step = true;
+            if (stack[i] >= 0)
+            {
+                cout << get_tail(0, true) * mcl::cmd_color(4, 0) << (*alph)[stack[i]].first * mcl::cmd_color(7, 0) << mcl::endl;
+            }
+            else
+            {
+                int newid = (stack[i] * (-1)) - 1;
+                step = child[newid]->print(alph);
+
+
+            }
+            
+        }
+        if(step)
+            cout << get_tail(stack.size()-1, false) * mcl::cmd_color(4, 0) << mcl::endl;
+        if (tmp)
+        {
+            std::cout << "\nPROGRAM - end" << std::endl;
+            start = true;
+        }
+        return false;
+        
     }
-private:
     //std::string name;
     int name;
     std::vector<int> stack;
     std::vector<expression*> child;
     expression* parent;
+
+private:
+
     int count;
 };
 void replaceAll(std::string& str, const std::string& from, const std::string& to) {
@@ -541,6 +611,72 @@ int recursion(char TABLE[16][16], std::string& result_code, expression* current,
         prev_lecsem = lecsem;
     }
 }
+
+void buildPostfix(expression* node, AlphavitLecsem& alph, std::vector<std::string>& result) {
+    if (!node) return;
+
+    std::vector<std::string> op_stack; // Стек операторов для текущего узла
+
+    for (int item : node->stack) {
+        if (item < 0) {
+            // Число < 0: индекс вложенного стека (дочернего узла)
+            int child_idx = item * (-1) - 1;
+            if (child_idx >= 0 && child_idx < node->child.size()) {
+                buildPostfix(node->child[child_idx], alph, result);
+            }
+        }
+        else {
+            // Число >= 0: номер лексемы
+            auto token_info = alph[item];
+            std::string output_str = token_info.first;
+            int token_type = token_info.second;
+
+            // 1. ЖЕСТКОЕ УДАЛЕНИЕ ненужных символов
+            if (output_str == "(" || output_str == ")" ||
+                token_type == lettertype::newstring ||
+                output_str == "\\n" || output_str == "\n") {
+                continue;
+            }
+
+            // 2. НАДЕЖНОЕ ОПРЕДЕЛЕНИЕ операндов через ваш новый enum
+            // Если тип лексемы явно <const> или <ident>, это 100% операнд
+            bool is_operand = (token_type == lettertype::_const_ || token_type == lettertype::_ident_);
+
+            // 3. Явный список операторов/ключевых слов, которые должны идти ПОСЛЕ операндов
+            bool is_operator = (output_str == "=" || output_str == "." || output_str == "," ||
+                output_str == "if" || output_str == "TYPE");
+
+            // Если это не операнд и не оператор из списка выше (например, "GT", "MAX", "*"), 
+            // мы считаем их данными (операндами), чтобы они не улетели в конец строки.
+            if (!is_operand && !is_operator) {
+                is_operand = true;
+            }
+
+            // 4. Распределение
+            if (is_operand) {
+                // Операнды сразу добавляем в результат
+                result.push_back(output_str);
+            }
+            else {
+                // Это оператор. Чтобы обеспечить левоассоциативность 
+                // (идентификатор оператор идентификатор оператор -> идентификатор идентификатор оператор оператор),
+                // мы сначала выталкиваем всё, что уже накопилось в стеке этого узла
+                while (!op_stack.empty()) {
+                    result.push_back(op_stack.back());
+                    op_stack.pop_back();
+                }
+                // И только потом кладем текущий оператор в стек
+                op_stack.push_back(output_str);
+            }
+        }
+    }
+
+    // 5. После обработки всех элементов узла, выталкиваем оставшиеся операторы
+    while (!op_stack.empty()) {
+        result.push_back(op_stack.back());
+        op_stack.pop_back();
+    }
+}
 void task3(std::string result_code,
     std::map<std::string, std::pair<int, int>> result_alp)
 {
@@ -562,13 +698,28 @@ void task3(std::string result_code,
         /* 13*/ {' ', '<', '*', ' ', '*', ' ', ' ', '*', ' ', '*', ' ', ' ', ' ', ' ', '>'}, // ,
         /* 14*/ {' ', '<', '*', ' ', '*', '<', ' ', '*', ' ', '*', ' ', '<', ' ', ' ', '='}  // \n
     };
-    replaceAll(result_code, "\n", "14 ");
-    expression* start = new expression();
-    AlphavitLecsem alph(result_alp);
 
-    recursion(TABLE, result_code, start, 14, 0, alph);
+    replaceAll(result_code, "\n", "14 "); // потому что там последовательность строк а код далее умеет распозновать только цифры
+    result_alp["\\n"] = std::make_pair<int, int>(14, newstring); // добавляем этот символ в алфавит
+    expression* start = new expression(); // это многомерный стек (если грубо то стек в котором может быть еще стек хотя по факту это векторы)
+    AlphavitLecsem alph(result_alp); // класс к нему можно обращаться через [] если сделать от строки вернет пару - число которое означает номер жтой лексемы и число которое означает тип лексемы
+
+    recursion(TABLE, result_code, start, 14, 0, alph); // сам разбор который заполняет стек
+
+    start->print(&alph); // вывод в консоль в виде дерева
+   //
 
 
+
+    std::vector<std::string> postfix_result;
+    std::string separator = " "; 
+
+    buildPostfix(start, alph, postfix_result);
+
+    std::cout << "\nPOSTFIX:\n";
+    for (size_t i = 0; i < postfix_result.size(); ++i) {
+        std::cout << postfix_result[i] << (i + 1 == postfix_result.size() ? "" : separator);
+    }
 
 
 
@@ -579,8 +730,42 @@ int main()
     std::string result_code;
     std::map<std::string, std::pair<int, int>> result_alp;
     task1(&result_code, &result_alp);
-    task2(result_code, result_alp);
+    //task2(result_code, result_alp);
     task3(result_code, result_alp);
 
+    replaceAll(result_code, "\n", "14 "); // потому что там последовательность строк а код далее умеет распозновать только цифры
+    result_alp["\\n"] = std::make_pair<int, int>(14, newstring); // добавляем этот символ в алфавит
+    AlphavitLecsem alph(result_alp); //
+    std::cout << "\n\ncode:\n";
+    mcl::cmd_color color[] =
+    {
+        mcl::cmd_color(7, 0),   //operator_,
+        mcl::cmd_color(5, 0),   //words,
+        mcl::cmd_color(7, 0),   //syntaxis,
+        mcl::cmd_color(2, 0),   //numbers,
+        mcl::cmd_color(6, 0),   //newstring,
+        mcl::cmd_color(1, 0),   //_const_,
+        mcl::cmd_color(1, 0),   //_ident_,
+        mcl::cmd_color(15, 0)    //none_letter
+    };
+    for (int str = pop_num(result_code); result_code.size() > 1; str = pop_num(result_code))
+    {
+        if ((alph[str].second != _ident_)&&(alph[str].second != _const_))
+            cout << alph[str].first * color[alph[str].second] << " ";
+
+
+        if (alph[str].second == _ident_)
+        {
+            str = pop_num(result_code);
+                cout << alph[str].first * mcl::cmd_color(11, 0) << " ";
+
+        }
+
+
+        if (alph[str].second == newstring)
+            cout << mcl::endl;
+
+    }
+    cout << mcl::endl;
 }
 
